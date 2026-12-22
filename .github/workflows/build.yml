@@ -1,0 +1,52 @@
+﻿name: Build Windows EXE
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Download aria2c
+        shell: powershell
+        run: |
+          $url = "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip"
+          Invoke-WebRequest -Uri $url -OutFile aria2.zip
+          Expand-Archive aria2.zip -DestinationPath aria2_tmp -Force
+          New-Item -ItemType Directory -Force -Path bin | Out-Null
+          $exe = Get-ChildItem aria2_tmp -Recurse -Filter aria2c.exe | Select-Object -First 1
+          Copy-Item $exe.FullName bin\aria2c.exe -Force
+
+      - name: Build with PyInstaller
+        run: python -m PyInstaller build.spec --noconfirm
+
+      - name: Get version
+        id: ver
+        shell: powershell
+        run: |
+          $v = (Get-Date -Format "yyyy.MM.dd-HHmm")
+          echo "VERSION=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.VERSION }}
+          name: Repackr ${{ steps.ver.outputs.VERSION }}
+          files: dist/repackr.exe
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
